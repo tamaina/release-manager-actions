@@ -25,6 +25,23 @@ The core workflow that is manually triggered. It has three functions:
 3. Issue a release candidate, when you check `Start Release Candidate`
 4. Issue a stable release and merge PR, when you check `MERGE RELEASE BRANCH TO MAIN`
 
+**Optional stable release approval:** `merge.yml` accepts the Boolean input
+`require_approval` (default: `true`). To opt out of the workflow's extra
+`APPROVED` check, set this on the job that calls `merge.yml`:
+
+```yaml
+with:
+  pr_number: ${{ needs.get-pr.outputs.pr_number }}
+  require_approval: false
+```
+
+Set the stable version in the configured package manifests on the release PR
+and let its checks pass before dispatching with `false`. In this mode, the
+workflow still rejects drafts, requested changes, and failed or pending
+checks. It requests a normal PR merge under the caller's GitHub rules,
+then tags the confirmed merge commit; it does not use `--admin` or publish
+if the PR remains unmerged.
+
 #### ⅱ. release-edit-with-push.yml
 This workflow changes the description of the PR when CHANGELOG.md is changed.
 

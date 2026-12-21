@@ -21,6 +21,10 @@ on:
         default: |
           ## Unreleased
           -
+      require_approval:
+        type: boolean
+        description: 'Require an APPROVED review before releasing'
+        default: true
       use_external_app_to_release:
         type: boolean
         default: false
@@ -78,7 +82,7 @@ jobs:
       - name: 'Fetch PR data'
         id: pr-data
         run: |
-          echo "data=$(gh pr view "$PR_NUMBER" --json baseRefName,reviewDecision,isDraft,mergeStateStatus,statusCheckRollup,mergeable)" >> $GITHUB_OUTPUT
+          echo "data=$(gh pr view "$PR_NUMBER" --json baseRefName,headRefOid,reviewDecision,isDraft,mergeStateStatus,statusCheckRollup,mergeable)" >> $GITHUB_OUTPUT
         env:
           PR_NUMBER: ${{ inputs.pr_number }}
           GITHUB_TOKEN: ${{ inputs.use_external_app_to_release && steps.release-app-token.outputs.token || secrets.GITHUB_TOKEN }}
@@ -86,14 +90,18 @@ jobs:
         uses: actions/script@v7
         env:
           pr_data: ${{ steps.pr-data.outputs.data }}
+          REQUIRE_APPROVAL: ${{ inputs.require_approval }}
         with:
           script: |
             const pr = JSON.parse(process.env.pr_data);
             if (pr.isDraft) {
               throw new Error('PR is draft');
             }
-            if (pr.reviewDecision !== 'APPROVED') {
+            if (process.env.REQUIRE_APPROVAL !== 'false' && pr.reviewDecision !== 'APPROVED') {
               throw new Error(`reviewDecision is not APPROVED (${pr.reviewDecision}). You must approve the PR before merging.`);
+            }
+            if (pr.reviewDecision === 'CHANGES_REQUESTED') {
+              throw new Error('PR has requested changes');
             }
             if (pr.mergeable !== 'MERGEABLE') {
               throw new Error(`Not mergeable: ${pr.mergeable}`);
@@ -121,6 +129,7 @@ jobs:
           indent: ${{ inputs.indent }}
       # commit, push
       - name: Commit version
+        if: inputs.require_approval
         run: |
           if [ -n "$(git status --porcelain)" ]; then
             git commit -am "Release: $TARGET_VERSION"
@@ -129,6 +138,16 @@ jobs:
         env:
           TARGET_VERSION: ${{ steps.v.outputs.target_version }}
 
+      - name: Verify tested head before merging without approval
+        if: "!inputs.require_approval"
+        env:
+          PR_HEAD: ${{ fromJSON(steps.pr-data.outputs.data).headRefOid }}
+        run: |
+          if [ "$(git rev-parse HEAD)" != "$PR_HEAD" ] || ! git diff --quiet HEAD --; then
+            echo "::error::Commit the stable version to the release PR and let its checks pass before dispatching without approval."
+            exit 1
+          fi
+
       # CHANGELOG.mdの内容を取得
       - name: Get changelog
         uses: misskey-dev/release-manager-actions/.github/actions/get-changelog@v2
@@ -136,11 +155,29 @@ jobs:
           version: ${{ steps.v.outputs.target_version }}
         id: changelog
 
+      - name: Merge PR before publishing when approval is optional
+        if: "!inputs.require_approval"
+        id: normal-merge
+        env:
+          PR_NUMBER: ${{ inputs.pr_number }}
+          PR_HEAD: ${{ fromJSON(steps.pr-data.outputs.data).headRefOid }}
+          GITHUB_TOKEN: ${{ inputs.use_external_app_to_release && steps.release-app-token.outputs.token || secrets.GITHUB_TOKEN }}
+        run: |
+          gh pr merge "$PR_NUMBER" --merge --match-head-commit "$PR_HEAD"
+          merge_sha=$(gh pr view "$PR_NUMBER" --json state,mergeCommit --jq 'select(.state == "MERGED") | .mergeCommit.oid')
+          if [[ ! "$merge_sha" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::The release PR has not been merged. No tag or release was created."
+            exit 1
+          fi
+          echo "sha=$merge_sha" >> "$GITHUB_OUTPUT"
+
       - name: Create tag
         run: |
-          git tag "$TARGET_VERSION"
+          if [[ -n "$MERGE_SHA" ]]; then git fetch origin "$MERGE_SHA"; fi
+          git tag "$TARGET_VERSION" "${MERGE_SHA:-HEAD}"
           git push origin "$TARGET_VERSION"
         env:
+          MERGE_SHA: ${{ steps.normal-merge.outputs.sha }}
           TARGET_VERSION: ${{ steps.v.outputs.target_version }}
 
       # リリースを作成
@@ -155,6 +192,7 @@ jobs:
       # Merge
       # (Retry because mergeable can unknown after push)
       - name: Merge PR
+        if: inputs.require_approval
         uses: prichey/retry@c92c7ba2f5f4d0b3b7b2b04cc5c6672f9c884a3f
         with:
           command: |
