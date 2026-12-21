@@ -42,6 +42,10 @@ checks. It requests a normal PR merge under the caller's GitHub rules,
 then tags the confirmed merge commit; it does not use `--admin` or publish
 if the PR remains unmerged.
 
+Set `trigger_release_workflows: false` to publish with `GITHUB_TOKEN`
+without triggering `release` event workflows. The release App can still
+be used for the normal PR merge with `use_external_app_to_release: true`.
+
 #### ⅱ. release-edit-with-push.yml
 This workflow changes the description of the PR when CHANGELOG.md is changed.
 
