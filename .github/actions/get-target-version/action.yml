@@ -19,7 +19,7 @@ runs:
       shell: bash
     # current_versionを加工してtarget_versionを取得
     - name: Get target version
-      uses: actions/script@v7
+      uses: actions/github-script@v7
       env:
         CURRENT_VERSION: ${{ steps.get_current_version.outputs.current_version }}
       with:
