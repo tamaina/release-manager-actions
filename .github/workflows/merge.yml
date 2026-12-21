@@ -28,6 +28,10 @@ on:
       use_external_app_to_release:
         type: boolean
         default: false
+      trigger_release_workflows:
+        type: boolean
+        description: 'Use the release App for publication so release event workflows run'
+        default: true
       indent:
         type: string
         description: '`tab` or number of spaces'
@@ -54,12 +58,12 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Initialize
-        uses: misskey-dev/release-manager-actions/.github/actions/checkout-pr@v2
+        uses: $/.github/actions/checkout-pr
         with:
           pr_number: ${{ inputs.pr_number }}
           user: ${{ inputs.user }}
       - name: Get target version
-        uses: misskey-dev/release-manager-actions/.github/actions/get-target-version@v2
+        uses: $/.github/actions/get-target-version
         id: v
 
       - uses: actions/create-github-app-token@v1
@@ -87,7 +91,7 @@ jobs:
           PR_NUMBER: ${{ inputs.pr_number }}
           GITHUB_TOKEN: ${{ inputs.use_external_app_to_release && steps.release-app-token.outputs.token || secrets.GITHUB_TOKEN }}
       - name: 'Check Mergeable: compare'
-        uses: actions/script@v7
+        uses: actions/github-script@v7
         env:
           pr_data: ${{ steps.pr-data.outputs.data }}
           REQUIRE_APPROVAL: ${{ inputs.require_approval }}
@@ -111,7 +115,14 @@ jobs:
               throw new Error(`MergeStateStatus is not mergeable: ${pr.mergeStateStatus}`);
             }
 
-            const notReadyChecks = (pr.statusCheckRollup ?? []).filter(s => !['SUCCESS', 'SKIPPED'].includes(s.conclusion) && !['SUCCESS'].includes(s.state));
+            // When dispatched at the release head, this run is itself still pending.
+            const runUrl = `${process.env.GITHUB_SERVER_URL}/${process.env.GITHUB_REPOSITORY}/actions/runs/${process.env.GITHUB_RUN_ID}`;
+            const checks = (pr.statusCheckRollup ?? []).filter(check =>
+              check.detailsUrl !== runUrl && !check.detailsUrl?.startsWith(`${runUrl}/`));
+            if (process.env.REQUIRE_APPROVAL === 'false' && checks.length === 0) {
+              throw new Error('No completed PR verification can be established.');
+            }
+            const notReadyChecks = checks.filter(s => !['SUCCESS', 'SKIPPED'].includes(s.conclusion) && !['SUCCESS'].includes(s.state));
 
             if (notReadyChecks.length > 0) {
               let message = 'Some checks are not passed yet.';
@@ -122,7 +133,7 @@ jobs:
 
       # バージョンをpackage.jsonに書き込み
       - name: Write version
-        uses: misskey-dev/release-manager-actions/.github/actions/rewrite-package-json@v2
+        uses: $/.github/actions/rewrite-package-json
         with:
           version: ${{ steps.v.outputs.target_version }}
           package_jsons: ${{ inputs.package_jsons_to_rewrite }}
@@ -150,7 +161,7 @@ jobs:
 
       # CHANGELOG.mdの内容を取得
       - name: Get changelog
-        uses: misskey-dev/release-manager-actions/.github/actions/get-changelog@v2
+        uses: $/.github/actions/get-changelog
         with:
           version: ${{ steps.v.outputs.target_version }}
         id: changelog
@@ -183,11 +194,11 @@ jobs:
       # リリースを作成
       - name: Create release
         env:
-          GITHUB_TOKEN: ${{ inputs.use_external_app_to_release && steps.release-app-token.outputs.token || secrets.GITHUB_TOKEN }}
+          GITHUB_TOKEN: ${{ inputs.trigger_release_workflows && inputs.use_external_app_to_release && steps.release-app-token.outputs.token || secrets.GITHUB_TOKEN }}
           TARGET_VERSION: ${{ steps.v.outputs.target_version }}
           CHANGELOG: ${{ steps.changelog.outputs.changelog }}
         run: |
-          gh release create "$TARGET_VERSION" --title "$TARGET_VERSION" --notes "$CHANGELOG"
+          gh release create "$TARGET_VERSION" --verify-tag --title "$TARGET_VERSION" --notes "$CHANGELOG"
 
       # Merge
       # (Retry because mergeable can unknown after push)
