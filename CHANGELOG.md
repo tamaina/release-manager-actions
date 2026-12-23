@@ -1,5 +1,8 @@
 CHANGELOG
 =======================================
+## 2.2.0
+- With `require_approval: false`, the workflow now commits the release version to the PR branch itself (like the approval path) and merges it, instead of requiring the stable version to be committed and tested beforehand.
+
 ## 2.0.2
 - Fixed release-edit-with-push.yml failing when there is no release PR
 

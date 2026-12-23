@@ -140,7 +140,6 @@ jobs:
           indent: ${{ inputs.indent }}
       # commit, push
       - name: Commit version
-        if: inputs.require_approval
         run: |
           if [ -n "$(git status --porcelain)" ]; then
             git commit -am "Release: $TARGET_VERSION"
@@ -148,16 +147,6 @@ jobs:
           fi
         env:
           TARGET_VERSION: ${{ steps.v.outputs.target_version }}
-
-      - name: Verify tested head before merging without approval
-        if: "!inputs.require_approval"
-        env:
-          PR_HEAD: ${{ fromJSON(steps.pr-data.outputs.data).headRefOid }}
-        run: |
-          if [ "$(git rev-parse HEAD)" != "$PR_HEAD" ] || ! git diff --quiet HEAD --; then
-            echo "::error::Commit the stable version to the release PR and let its checks pass before dispatching without approval."
-            exit 1
-          fi
 
       # CHANGELOG.mdの内容を取得
       - name: Get changelog
@@ -171,10 +160,9 @@ jobs:
         id: normal-merge
         env:
           PR_NUMBER: ${{ inputs.pr_number }}
-          PR_HEAD: ${{ fromJSON(steps.pr-data.outputs.data).headRefOid }}
           GITHUB_TOKEN: ${{ inputs.use_external_app_to_release && steps.release-app-token.outputs.token || secrets.GITHUB_TOKEN }}
         run: |
-          gh pr merge "$PR_NUMBER" --merge --match-head-commit "$PR_HEAD"
+          gh pr merge "$PR_NUMBER" --merge
           merge_sha=$(gh pr view "$PR_NUMBER" --json state,mergeCommit --jq 'select(.state == "MERGED") | .mergeCommit.oid')
           if [[ ! "$merge_sha" =~ ^[0-9a-f]{40}$ ]]; then
             echo "::error::The release PR has not been merged. No tag or release was created."
