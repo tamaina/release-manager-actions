@@ -162,7 +162,7 @@ jobs:
           PR_NUMBER: ${{ inputs.pr_number }}
           GITHUB_TOKEN: ${{ inputs.use_external_app_to_release && steps.release-app-token.outputs.token || secrets.GITHUB_TOKEN }}
         run: |
-          gh pr merge "$PR_NUMBER" --merge
+          gh pr merge "$PR_NUMBER" --merge --admin
           merge_sha=$(gh pr view "$PR_NUMBER" --json state,mergeCommit --jq 'select(.state == "MERGED") | .mergeCommit.oid')
           if [[ ! "$merge_sha" =~ ^[0-9a-f]{40}$ ]]; then
             echo "::error::The release PR has not been merged. No tag or release was created."

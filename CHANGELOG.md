@@ -1,5 +1,8 @@
 CHANGELOG
 =======================================
+## 2.2.1
+- Merge the release PR with `--admin` when approval is optional.
+
 ## 2.2.0
 - With `require_approval: false`, the workflow now commits the release version to the PR branch itself (like the approval path) and merges it, instead of requiring the stable version to be committed and tested beforehand.
 
